@@ -1,24 +1,26 @@
 """Scrapes CCI Thermal: Ordos 5000: RMB from sxcoal.com and saves to DB."""
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from playwright.sync_api import sync_playwright
 
 from database import CCIPrice, SessionLocal, init_db
 
-TARGET_NAME = "CCI Thermal: Ordos 5000: RMB"
 URL = "https://www.sxcoal.com/en/hub/thermalcoal"
+PRODUCTION_TAB_INDEX = 2          # 0=Port 1=Import 2=Production Area
+TARGET_ROW_TEXT = "Ordos 5000"
+ROW_SEL = ".Table_table-row__sUrnr"
+CELL_SEL = ".Table_table-cell__5fpLy"
+TAB_SEL = ".CategoryTab_tabItem__wuuvx"
 
 
-def _parse_num(text: str) -> float | None:
+def _parse_num(text: str):
     if not text:
         return None
-    text = text.strip().replace(",", "")
-    # Remove leading + sign; lock/empty icons become empty after strip
-    text = re.sub(r"[^\d.\-]", "", text)
+    clean = re.sub(r"[^\d.\-]", "", text.strip())
     try:
-        return float(text) if text else None
+        return float(clean) if clean else None
     except ValueError:
         return None
 
@@ -35,32 +37,25 @@ def scrape() -> dict:
         )
         page = ctx.new_page()
         page.goto(URL, wait_until="networkidle", timeout=60_000)
+        page.wait_for_timeout(2_000)
 
-        # The CCI section has tabs: Port | Import | Production... | Wkly Avg | ...
-        # Click the "Production" tab to show mine-mouth prices
-        try:
-            prod_tab = page.locator("button, span, li").filter(has_text=re.compile(r"Production", re.I)).first
-            prod_tab.click(timeout=5_000)
-            page.wait_for_timeout(1_500)
-        except Exception:
-            pass  # Already on correct tab or tab not needed
+        # Click the "Production Area" tab in the CCI table
+        page.locator(TAB_SEL).nth(PRODUCTION_TAB_INDEX).click()
+        page.wait_for_timeout(2_000)
 
-        # Wait for the target row
-        page.wait_for_selector(f"text={TARGET_NAME}", timeout=20_000)
+        # Find the Ordos 5000 row
+        row = page.locator(f"{ROW_SEL}:has-text('{TARGET_ROW_TEXT}')").first
+        cells = row.locator(f"> {CELL_SEL}").all_text_contents()
+        # cells: [Name, Date, Latest, DoD, WoW, MoM, YoY]
 
-        row = page.locator(f"tr:has-text('{TARGET_NAME}')").first
-        cells = row.locator("td").all_text_contents()
-
-        # columns: Name | Date | Latest | DoD | WoW | MoM | YoY
-        record_date = date.fromisoformat(cells[1].strip())
         result = {
             "name": cells[0].strip(),
-            "date": record_date,
+            "date": date.fromisoformat(cells[1].strip()),
             "latest": _parse_num(cells[2]),
-            "dod": _parse_num(cells[3]),
-            "wow": _parse_num(cells[4]),
-            "mom": _parse_num(cells[5]),
-            "yoy": _parse_num(cells[6]),
+            "dod":    _parse_num(cells[3]),
+            "wow":    _parse_num(cells[4]),
+            "mom":    _parse_num(cells[5]),
+            "yoy":    _parse_num(cells[6]),
         }
         browser.close()
         return result
@@ -73,16 +68,16 @@ def save(data: dict) -> None:
         if existing:
             for k, v in data.items():
                 setattr(existing, k, v)
-            existing.scraped_at = datetime.utcnow()
+            existing.scraped_at = datetime.now(timezone.utc)
         else:
-            db.add(CCIPrice(**data, scraped_at=datetime.utcnow()))
+            db.add(CCIPrice(**data, scraped_at=datetime.now(timezone.utc)))
         db.commit()
         print(f"[scraper] saved {data['date']} latest={data['latest']}")
     finally:
         db.close()
 
 
-def run() -> None:
+def run() -> dict:
     init_db()
     data = scrape()
     save(data)
