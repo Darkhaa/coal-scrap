@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CCI Thermal Coal — Ordos 5000</title>
+  <title>CCI Coal Dashboard</title>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -17,6 +17,7 @@
       --green:    #3fb950;
       --red:      #f85149;
       --accent:   #58a6ff;
+      --amber:    #d29922;
     }
 
     body {
@@ -32,13 +33,41 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: .75rem;
     }
     header h1 { font-size: 1.1rem; font-weight: 600; letter-spacing: .02em; }
     header span { color: var(--muted); font-size: .85rem; }
 
+    /* coal type toggle */
+    .coal-toggle {
+      display: flex;
+      gap: .4rem;
+    }
+    .coal-toggle button {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      padding: .35rem .9rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: .85rem;
+      font-weight: 500;
+      transition: all .15s;
+    }
+    .coal-toggle button.active[data-coal="thermal"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .coal-toggle button.active[data-coal="coking"] {
+      background: var(--amber);
+      border-color: var(--amber);
+      color: #fff;
+    }
+
     main { padding: 1.5rem 2rem; max-width: 1200px; margin: 0 auto; }
 
-    /* stat cards */
     .cards {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
@@ -55,11 +84,19 @@
     .card-value { font-size: 1.75rem; font-weight: 700; }
     .card-sub   { font-size: .8rem; color: var(--muted); margin-top: .25rem; }
 
+    /* coking coal shows two sub-rows */
+    .coking-row {
+      display: flex;
+      flex-direction: column;
+      gap: .15rem;
+    }
+    .coking-label { font-size: .7rem; color: var(--muted); }
+    .coking-val   { font-size: 1.1rem; font-weight: 700; }
+
     .pos { color: var(--green); }
     .neg { color: var(--red); }
     .neu { color: var(--text); }
 
-    /* chart panel */
     .panel {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -72,6 +109,8 @@
       align-items: center;
       justify-content: space-between;
       margin-bottom: 1rem;
+      flex-wrap: wrap;
+      gap: .5rem;
     }
     .panel-title { font-size: .95rem; font-weight: 600; }
     .range-btns button {
@@ -93,7 +132,6 @@
     }
     canvas { width: 100% !important; }
 
-    /* table */
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: .85rem; }
     th { color: var(--muted); font-weight: 500; text-align: left; padding: .6rem .75rem; border-bottom: 1px solid var(--border); }
@@ -101,7 +139,6 @@
     tr:last-child td { border-bottom: none; }
     tr:hover td { background: rgba(255,255,255,.03); }
 
-    /* scrape button */
     .scrape-btn {
       display: inline-flex;
       align-items: center;
@@ -116,44 +153,102 @@
       transition: opacity .15s;
     }
     .scrape-btn:disabled { opacity: .5; cursor: not-allowed; }
-
     .status-msg { font-size: .8rem; color: var(--muted); margin-left: .75rem; }
   </style>
 </head>
 <body>
 
 <header>
-  <h1>&#x26AB; CCI Thermal &mdash; Ordos 5000 (RMB)</h1>
+  <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;">
+    <h1 id="pageTitle">&#x26AB; CCI Thermal &mdash; Ordos 5000 (RMB)</h1>
+    <div class="coal-toggle">
+      <button data-coal="thermal" class="active" onclick="switchCoal('thermal')">Thermal</button>
+      <button data-coal="coking" onclick="switchCoal('coking')">Coking</button>
+    </div>
+  </div>
   <span id="last-updated">Loading…</span>
 </header>
 
 <main>
 
   <!-- stat cards -->
-  <div class="cards" id="cards">
+  <div class="cards" id="cards-thermal">
     <div class="card">
       <div class="card-label">Latest Price</div>
-      <div class="card-value" id="s-latest">—</div>
+      <div class="card-value" id="t-latest">—</div>
       <div class="card-sub">yuan/t (incl. VAT)</div>
     </div>
     <div class="card">
       <div class="card-label">DoD</div>
-      <div class="card-value" id="s-dod">—</div>
+      <div class="card-value" id="t-dod">—</div>
       <div class="card-sub">vs yesterday</div>
     </div>
     <div class="card">
       <div class="card-label">WoW</div>
-      <div class="card-value" id="s-wow">—</div>
+      <div class="card-value" id="t-wow">—</div>
       <div class="card-sub">vs 7 days ago</div>
     </div>
     <div class="card">
       <div class="card-label">MoM</div>
-      <div class="card-value" id="s-mom">—</div>
+      <div class="card-value" id="t-mom">—</div>
       <div class="card-sub">vs 30 days ago</div>
     </div>
     <div class="card">
       <div class="card-label">YoY</div>
-      <div class="card-value" id="s-yoy">—</div>
+      <div class="card-value" id="t-yoy">—</div>
+      <div class="card-sub">vs 1 year ago</div>
+    </div>
+  </div>
+
+  <div class="cards" id="cards-coking" style="display:none">
+    <div class="card">
+      <div class="card-label">Latest Price</div>
+      <div class="coking-row">
+        <div class="coking-label">Shanxi Low S</div>
+        <div class="coking-val" id="c-low-latest">—</div>
+        <div class="coking-label" style="margin-top:.35rem">Shanxi High S</div>
+        <div class="coking-val" id="c-high-latest">—</div>
+      </div>
+      <div class="card-sub">yuan/t (incl. VAT)</div>
+    </div>
+    <div class="card">
+      <div class="card-label">DoD</div>
+      <div class="coking-row">
+        <div class="coking-label">Low S</div>
+        <div class="coking-val" id="c-low-dod">—</div>
+        <div class="coking-label" style="margin-top:.35rem">High S</div>
+        <div class="coking-val" id="c-high-dod">—</div>
+      </div>
+      <div class="card-sub">vs yesterday</div>
+    </div>
+    <div class="card">
+      <div class="card-label">WoW</div>
+      <div class="coking-row">
+        <div class="coking-label">Low S</div>
+        <div class="coking-val" id="c-low-wow">—</div>
+        <div class="coking-label" style="margin-top:.35rem">High S</div>
+        <div class="coking-val" id="c-high-wow">—</div>
+      </div>
+      <div class="card-sub">vs 7 days ago</div>
+    </div>
+    <div class="card">
+      <div class="card-label">MoM</div>
+      <div class="coking-row">
+        <div class="coking-label">Low S</div>
+        <div class="coking-val" id="c-low-mom">—</div>
+        <div class="coking-label" style="margin-top:.35rem">High S</div>
+        <div class="coking-val" id="c-high-mom">—</div>
+      </div>
+      <div class="card-sub">vs 30 days ago</div>
+    </div>
+    <div class="card">
+      <div class="card-label">YoY</div>
+      <div class="coking-row">
+        <div class="coking-label">Low S</div>
+        <div class="coking-val" id="c-low-yoy">—</div>
+        <div class="coking-label" style="margin-top:.35rem">High S</div>
+        <div class="coking-val" id="c-high-yoy">—</div>
+      </div>
       <div class="card-sub">vs 1 year ago</div>
     </div>
   </div>
@@ -185,7 +280,7 @@
     </div>
     <div class="table-wrap">
       <table>
-        <thead>
+        <thead id="tableHead">
           <tr>
             <th>Date</th>
             <th>Latest (¥)</th>
@@ -204,6 +299,8 @@
 
 <script>
   let chartInstance = null;
+  let currentCoal = 'thermal';
+  let currentDays = 90;
 
   function fmt(v, prefix = true) {
     if (v === null || v === undefined) return '<span class="neu">—</span>';
@@ -213,61 +310,125 @@
     return `<span class="${cls}">${sign}${n}</span>`;
   }
 
-  function setCard(id, value, delta = false) {
-    const el = document.getElementById(id);
-    el.innerHTML = delta ? fmt(value) : (value !== null ? value : '—');
-    if (!delta && value !== null) {
-      el.className = 'card-value neu';
-    }
+  function switchCoal(coal) {
+    currentCoal = coal;
+    document.querySelectorAll('.coal-toggle button').forEach(b => {
+      b.classList.toggle('active', b.dataset.coal === coal);
+    });
+    document.getElementById('cards-thermal').style.display = coal === 'thermal' ? '' : 'none';
+    document.getElementById('cards-coking').style.display  = coal === 'coking'  ? '' : 'none';
+
+    const titles = {
+      thermal: '⚫ CCI Thermal — Ordos 5000 (RMB)',
+      coking:  '🟡 CCI Coking — Shanxi Met (RMB)',
+    };
+    document.getElementById('pageTitle').textContent = titles[coal];
+    document.title = coal === 'thermal' ? 'CCI Thermal Coal' : 'CCI Coking Coal';
+
+    // Update table head
+    document.getElementById('tableHead').innerHTML = coal === 'thermal'
+      ? `<tr><th>Date</th><th>Latest (¥)</th><th>DoD</th><th>WoW</th><th>MoM</th><th>YoY</th></tr>`
+      : `<tr><th>Date</th><th>Low S (¥)</th><th>High S (¥)</th><th>Low DoD</th><th>High DoD</th><th>Low WoW</th><th>High WoW</th></tr>`;
+
+    loadLatest();
+    loadChart(currentDays);
   }
 
   async function loadLatest() {
-    const res = await fetch('/api/latest');
-    if (!res.ok) return;
-    const d = await res.json();
-    document.getElementById('last-updated').textContent = `As of ${d.date}`;
-    document.getElementById('s-latest').textContent = d.latest ?? '—';
-    setCard('s-dod', d.dod, true);
-    setCard('s-wow', d.wow, true);
-    setCard('s-mom', d.mom, true);
-    setCard('s-yoy', d.yoy, true);
+    if (currentCoal === 'thermal') {
+      const res = await fetch('/api/latest');
+      if (!res.ok) return;
+      const d = await res.json();
+      document.getElementById('last-updated').textContent = `As of ${d.date}`;
+      document.getElementById('t-latest').textContent = d.latest ?? '—';
+      document.getElementById('t-dod').innerHTML = fmt(d.dod);
+      document.getElementById('t-wow').innerHTML = fmt(d.wow);
+      document.getElementById('t-mom').innerHTML = fmt(d.mom);
+      document.getElementById('t-yoy').innerHTML = fmt(d.yoy);
+    } else {
+      const res = await fetch('/api/coking/latest');
+      if (!res.ok) return;
+      const d = await res.json();
+      document.getElementById('last-updated').textContent = `As of ${d.date}`;
+      document.getElementById('c-low-latest').textContent  = d.low_s  ?? '—';
+      document.getElementById('c-high-latest').textContent = d.high_s ?? '—';
+      document.getElementById('c-low-dod').innerHTML  = fmt(d.low_s_dod);
+      document.getElementById('c-high-dod').innerHTML = fmt(d.high_s_dod);
+      document.getElementById('c-low-wow').innerHTML  = fmt(d.low_s_wow);
+      document.getElementById('c-high-wow').innerHTML = fmt(d.high_s_wow);
+      document.getElementById('c-low-mom').innerHTML  = fmt(d.low_s_mom);
+      document.getElementById('c-high-mom').innerHTML = fmt(d.high_s_mom);
+      document.getElementById('c-low-yoy').innerHTML  = fmt(d.low_s_yoy);
+      document.getElementById('c-high-yoy').innerHTML = fmt(d.high_s_yoy);
+    }
   }
 
   async function loadChart(days = 90) {
-    // update active button
+    currentDays = days;
     document.querySelectorAll('.range-btns button').forEach(b => {
       b.classList.toggle('active', b.dataset.d == days);
     });
 
-    const res = await fetch(`/api/prices?days=${days}`);
-    const data = await res.json();
-    const labels = data.map(r => r.date);
-    const prices = data.map(r => r.latest);
+    if (currentCoal === 'thermal') {
+      const res  = await fetch(`/api/prices?days=${days}`);
+      const data = await res.json();
+      renderChart(
+        data.map(r => r.date),
+        [{
+          label: 'Ordos 5000 (RMB)',
+          data: data.map(r => r.latest),
+          borderColor: '#58a6ff',
+          backgroundColor: 'rgba(88,166,255,0.08)',
+        }],
+        data
+      );
+      renderThermalTable(data);
+    } else {
+      const res  = await fetch(`/api/coking/prices?days=${days}`);
+      const data = await res.json();
+      renderChart(
+        data.map(r => r.date),
+        [
+          {
+            label: 'Shanxi Low S (RMB)',
+            data: data.map(r => r.low_s),
+            borderColor: '#d29922',
+            backgroundColor: 'rgba(210,153,34,0.08)',
+          },
+          {
+            label: 'Shanxi High S (RMB)',
+            data: data.map(r => r.high_s),
+            borderColor: '#3fb950',
+            backgroundColor: 'rgba(63,185,80,0.08)',
+          },
+        ],
+        data
+      );
+      renderCokingTable(data);
+    }
+  }
 
+  function renderChart(labels, datasets, data) {
     if (chartInstance) chartInstance.destroy();
-
     const ctx = document.getElementById('priceChart').getContext('2d');
     chartInstance = new Chart(ctx, {
       type: 'line',
       data: {
         labels,
-        datasets: [{
-          label: 'CCI Ordos 5000 (RMB)',
-          data: prices,
-          borderColor: '#58a6ff',
-          backgroundColor: 'rgba(88,166,255,0.08)',
+        datasets: datasets.map(ds => ({
+          ...ds,
           borderWidth: 2,
-          pointRadius: prices.length > 60 ? 0 : 3,
+          pointRadius: data.length > 60 ? 0 : 3,
           pointHoverRadius: 5,
           fill: true,
           tension: 0.3,
-        }],
+        })),
       },
       options: {
         responsive: true,
         interaction: { mode: 'index', intersect: false },
         plugins: {
-          legend: { display: false },
+          legend: { display: datasets.length > 1, labels: { color: '#8b949e', boxWidth: 12 } },
           tooltip: {
             backgroundColor: '#161b22',
             borderColor: '#30363d',
@@ -277,21 +438,15 @@
           },
         },
         scales: {
-          x: {
-            ticks: { color: '#8b949e', maxTicksLimit: 8 },
-            grid: { color: '#21262d' },
-          },
-          y: {
-            ticks: { color: '#8b949e' },
-            grid: { color: '#21262d' },
-          },
+          x: { ticks: { color: '#8b949e', maxTicksLimit: 8 }, grid: { color: '#21262d' } },
+          y: { ticks: { color: '#8b949e' }, grid: { color: '#21262d' } },
         },
       },
     });
+  }
 
-    // populate table (show last 20 reversed)
-    const tbody = document.getElementById('tableBody');
-    tbody.innerHTML = [...data].reverse().slice(0, 30).map(r => `
+  function renderThermalTable(data) {
+    document.getElementById('tableBody').innerHTML = [...data].reverse().slice(0, 30).map(r => `
       <tr>
         <td>${r.date}</td>
         <td><strong>${r.latest ?? '—'}</strong></td>
@@ -303,18 +458,34 @@
     `).join('');
   }
 
+  function renderCokingTable(data) {
+    document.getElementById('tableBody').innerHTML = [...data].reverse().slice(0, 30).map(r => `
+      <tr>
+        <td>${r.date}</td>
+        <td><strong>${r.low_s ?? '—'}</strong></td>
+        <td><strong>${r.high_s ?? '—'}</strong></td>
+        <td>${fmt(r.low_s_dod)}</td>
+        <td>${fmt(r.high_s_dod)}</td>
+        <td>${fmt(r.low_s_wow)}</td>
+        <td>${fmt(r.high_s_wow)}</td>
+      </tr>
+    `).join('');
+  }
+
   async function triggerScrape() {
     const btn = document.getElementById('scrapeBtn');
     const msg = document.getElementById('scrapeStatus');
     btn.disabled = true;
     msg.textContent = 'Scraping…';
+    const endpoint = currentCoal === 'thermal' ? '/api/scrape' : '/api/scrape/coking';
     try {
-      const res = await fetch('/api/scrape', { method: 'POST' });
+      const res = await fetch(endpoint, { method: 'POST' });
       const d = await res.json();
       if (res.ok) {
-        msg.textContent = `Done — ${d.data.date} ✓`;
+        const dateStr = Array.isArray(d.data) ? d.data[0]?.date : d.data?.date;
+        msg.textContent = `Done — ${dateStr} ✓`;
         await loadLatest();
-        await loadChart(90);
+        await loadChart(currentDays);
       } else {
         msg.textContent = `Error: ${d.detail}`;
       }
@@ -325,7 +496,6 @@
     }
   }
 
-  // init
   loadLatest();
   loadChart(90);
 </script>

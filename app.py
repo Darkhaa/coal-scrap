@@ -7,7 +7,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
-from database import CCIPrice, SessionLocal, init_db
+from database import CCIPrice, CokingCCIPrice, SessionLocal, init_db
 
 
 @asynccontextmanager
@@ -70,12 +70,77 @@ def get_latest():
         db.close()
 
 
+@app.get("/api/coking/prices")
+def get_coking_prices(days: int = 90):
+    db = SessionLocal()
+    try:
+        cutoff = date.today() - timedelta(days=days)
+        rows = (
+            db.query(CokingCCIPrice)
+            .filter(CokingCCIPrice.date >= cutoff)
+            .order_by(CokingCCIPrice.date, CokingCCIPrice.name)
+            .all()
+        )
+        # Group by date, return {date, low_s, high_s, ...} rows
+        by_date: dict = {}
+        for r in rows:
+            d = str(r.date)
+            if d not in by_date:
+                by_date[d] = {"date": d}
+            key = "low_s" if "Low S" in r.name else "high_s"
+            by_date[d][key] = r.latest
+            by_date[d][f"{key}_dod"] = r.dod
+            by_date[d][f"{key}_wow"] = r.wow
+            by_date[d][f"{key}_mom"] = r.mom
+            by_date[d][f"{key}_yoy"] = r.yoy
+        return list(by_date.values())
+    finally:
+        db.close()
+
+
+@app.get("/api/coking/latest")
+def get_coking_latest():
+    db = SessionLocal()
+    try:
+        rows = (
+            db.query(CokingCCIPrice)
+            .order_by(CokingCCIPrice.date.desc())
+            .limit(2)
+            .all()
+        )
+        if not rows:
+            raise HTTPException(status_code=404, detail="No coking data yet")
+        result = {"date": str(rows[0].date)}
+        for r in rows:
+            key = "low_s" if "Low S" in r.name else "high_s"
+            result[key] = r.latest
+            result[f"{key}_dod"] = r.dod
+            result[f"{key}_wow"] = r.wow
+            result[f"{key}_mom"] = r.mom
+            result[f"{key}_yoy"] = r.yoy
+        return result
+    finally:
+        db.close()
+
+
 @app.post("/api/scrape")
 def trigger_scrape():
-    """Manually trigger a scrape (runs synchronously)."""
     from scraper import run
     try:
         data = run()
         return {"status": "ok", "data": {**data, "date": str(data["date"])}}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/scrape/coking")
+def trigger_coking_scrape():
+    from scraper import run_coking
+    try:
+        data_list = run_coking()
+        return {
+            "status": "ok",
+            "data": [{**d, "date": str(d["date"])} for d in data_list],
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
