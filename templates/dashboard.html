@@ -179,22 +179,22 @@
       <div class="card-sub">yuan/t (incl. VAT)</div>
     </div>
     <div class="card">
-      <div class="card-label">DoD</div>
+      <div class="card-label">Өдрийн өөрчлөлт</div>
       <div class="card-value" id="t-dod">—</div>
       <div class="card-sub">vs yesterday</div>
     </div>
     <div class="card">
-      <div class="card-label">WoW</div>
+      <div class="card-label">7 хоногийн өөрчлөлт</div>
       <div class="card-value" id="t-wow">—</div>
       <div class="card-sub">vs 7 days ago</div>
     </div>
     <div class="card">
-      <div class="card-label">MoM</div>
+      <div class="card-label">Сарын өөрчлөлт</div>
       <div class="card-value" id="t-mom">—</div>
       <div class="card-sub">vs 30 days ago</div>
     </div>
     <div class="card">
-      <div class="card-label">YoY</div>
+      <div class="card-label">Жилийн өөрчлөлт</div>
       <div class="card-value" id="t-yoy">—</div>
       <div class="card-sub">vs 1 year ago</div>
     </div>
@@ -212,7 +212,7 @@
       <div class="card-sub">yuan/t (incl. VAT)</div>
     </div>
     <div class="card">
-      <div class="card-label">DoD</div>
+      <div class="card-label">Өдрийн өөрчлөлт</div>
       <div class="coking-row">
         <div class="coking-label">Low S</div>
         <div class="coking-val" id="c-low-dod">—</div>
@@ -222,7 +222,7 @@
       <div class="card-sub">vs yesterday</div>
     </div>
     <div class="card">
-      <div class="card-label">WoW</div>
+      <div class="card-label">7 хоногийн өөрчлөлт</div>
       <div class="coking-row">
         <div class="coking-label">Low S</div>
         <div class="coking-val" id="c-low-wow">—</div>
@@ -232,7 +232,7 @@
       <div class="card-sub">vs 7 days ago</div>
     </div>
     <div class="card">
-      <div class="card-label">MoM</div>
+      <div class="card-label">Сарын өөрчлөлт</div>
       <div class="coking-row">
         <div class="coking-label">Low S</div>
         <div class="coking-val" id="c-low-mom">—</div>
@@ -242,7 +242,7 @@
       <div class="card-sub">vs 30 days ago</div>
     </div>
     <div class="card">
-      <div class="card-label">YoY</div>
+      <div class="card-label">Жилийн өөрчлөлт</div>
       <div class="coking-row">
         <div class="coking-label">Low S</div>
         <div class="coking-val" id="c-low-yoy">—</div>
@@ -267,8 +267,8 @@
     <canvas id="priceChart" height="90"></canvas>
   </div>
 
-  <!-- data table -->
-  <div class="panel">
+  <!-- data table: thermal (single) -->
+  <div class="panel" id="table-thermal">
     <div class="panel-header">
       <span class="panel-title">Recent Records</span>
       <div>
@@ -280,18 +280,68 @@
     </div>
     <div class="table-wrap">
       <table>
-        <thead id="tableHead">
+        <thead>
           <tr>
             <th>Date</th>
             <th>Latest (¥)</th>
-            <th>DoD</th>
-            <th>WoW</th>
-            <th>MoM</th>
-            <th>YoY</th>
+            <th>Өдрийн өөрчлөлт</th>
+            <th>7 хоногийн өөрчлөлт</th>
+            <th>Сарын өөрчлөлт</th>
+            <th>Жилийн өөрчлөлт</th>
           </tr>
         </thead>
         <tbody id="tableBody"></tbody>
       </table>
+    </div>
+  </div>
+
+  <!-- data tables: coking (two) -->
+  <div id="table-coking" style="display:none">
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Shanxi Low S — Recent Records</span>
+        <div>
+          <button class="scrape-btn" id="scrapeBtnCoking" onclick="triggerScrape()">
+            &#8635; Scrape Now
+          </button>
+          <span class="status-msg" id="scrapeStatusCoking"></span>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Latest (¥)</th>
+              <th>Өдрийн өөрчлөлт</th>
+              <th>7 хоногийн өөрчлөлт</th>
+              <th>Сарын өөрчлөлт</th>
+              <th>Жилийн өөрчлөлт</th>
+            </tr>
+          </thead>
+          <tbody id="tableBodyLowS"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-header">
+        <span class="panel-title">Shanxi High S — Recent Records</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Latest (¥)</th>
+              <th>Өдрийн өөрчлөлт</th>
+              <th>7 хоногийн өөрчлөлт</th>
+              <th>Сарын өөрчлөлт</th>
+              <th>Жилийн өөрчлөлт</th>
+            </tr>
+          </thead>
+          <tbody id="tableBodyHighS"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 
@@ -325,10 +375,8 @@
     document.getElementById('pageTitle').textContent = titles[coal];
     document.title = coal === 'thermal' ? 'CCI Thermal Coal' : 'CCI Coking Coal';
 
-    // Update table head
-    document.getElementById('tableHead').innerHTML = coal === 'thermal'
-      ? `<tr><th>Date</th><th>Latest (¥)</th><th>DoD</th><th>WoW</th><th>MoM</th><th>YoY</th></tr>`
-      : `<tr><th>Date</th><th>Low S (¥)</th><th>High S (¥)</th><th>Low DoD</th><th>High DoD</th><th>Low WoW</th><th>High WoW</th></tr>`;
+    document.getElementById('table-thermal').style.display = coal === 'thermal' ? '' : 'none';
+    document.getElementById('table-coking').style.display  = coal === 'coking'  ? '' : 'none';
 
     loadLatest();
     loadChart(currentDays);
@@ -459,25 +507,38 @@
   }
 
   function renderCokingTable(data) {
-    document.getElementById('tableBody').innerHTML = [...data].reverse().slice(0, 30).map(r => `
+    const rows = [...data].reverse().slice(0, 30);
+
+    document.getElementById('tableBodyLowS').innerHTML = rows.map(r => `
       <tr>
         <td>${r.date}</td>
         <td><strong>${r.low_s ?? '—'}</strong></td>
-        <td><strong>${r.high_s ?? '—'}</strong></td>
         <td>${fmt(r.low_s_dod)}</td>
-        <td>${fmt(r.high_s_dod)}</td>
         <td>${fmt(r.low_s_wow)}</td>
+        <td>${fmt(r.low_s_mom)}</td>
+        <td>${fmt(r.low_s_yoy)}</td>
+      </tr>
+    `).join('');
+
+    document.getElementById('tableBodyHighS').innerHTML = rows.map(r => `
+      <tr>
+        <td>${r.date}</td>
+        <td><strong>${r.high_s ?? '—'}</strong></td>
+        <td>${fmt(r.high_s_dod)}</td>
         <td>${fmt(r.high_s_wow)}</td>
+        <td>${fmt(r.high_s_mom)}</td>
+        <td>${fmt(r.high_s_yoy)}</td>
       </tr>
     `).join('');
   }
 
   async function triggerScrape() {
-    const btn = document.getElementById('scrapeBtn');
-    const msg = document.getElementById('scrapeStatus');
+    const isThermal = currentCoal === 'thermal';
+    const btn = document.getElementById(isThermal ? 'scrapeBtn' : 'scrapeBtnCoking');
+    const msg = document.getElementById(isThermal ? 'scrapeStatus' : 'scrapeStatusCoking');
     btn.disabled = true;
     msg.textContent = 'Scraping…';
-    const endpoint = currentCoal === 'thermal' ? '/api/scrape' : '/api/scrape/coking';
+    const endpoint = isThermal ? '/api/scrape' : '/api/scrape/coking';
     try {
       const res = await fetch(endpoint, { method: 'POST' });
       const d = await res.json();
@@ -490,7 +551,7 @@
         msg.textContent = `Error: ${d.detail}`;
       }
     } catch (e) {
-      msg.textContent = `Network error`;
+      msg.textContent = 'Network error';
     } finally {
       btn.disabled = false;
     }
