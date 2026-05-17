@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 
+from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
@@ -10,10 +11,28 @@ from fastapi.templating import Jinja2Templates
 from database import CCIPrice, CokingCCIPrice, SessionLocal, init_db
 
 
+def _scrape_all():
+    from scraper import run, run_coking
+    try:
+        run()
+    except Exception as e:
+        print(f"[scheduler] thermal error: {e}")
+    try:
+        run_coking()
+    except Exception as e:
+        print(f"[scheduler] coking error: {e}")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    scheduler = BackgroundScheduler(timezone="UTC")
+    # 10:00 UTC = 18:00 CST
+    scheduler.add_job(_scrape_all, "cron", hour=10, minute=0, id="daily_scrape")
+    scheduler.start()
+    print("[scheduler] started — daily scrape at 18:00 CST")
     yield
+    scheduler.shutdown(wait=False)
 
 
 app = FastAPI(title="CCI Coal Dashboard", lifespan=lifespan)
