@@ -20,7 +20,7 @@ THERMAL_TARGET = "Ordos 5000"
 COKING_URL = "https://www.sxcoal.com/en/hub/cokingcoal"
 COKING_SECTION_TITLE = "CCI"
 COKING_TAB_LABEL = "Production Area"
-COKING_TARGETS = ["Liulin Low S", "Liulin High S"]
+COKING_TARGETS = ["Shanxi Low S", "Shanxi High S"]
 
 # Keep old name for backward compat
 URL = THERMAL_URL
@@ -129,6 +129,9 @@ def scrape_coking() -> list[dict]:
 
 
 def save(data: dict) -> None:
+    if data.get("latest") is None:
+        print(f"[scraper] thermal skipped {data['date']} — latest is null")
+        return
     db = SessionLocal()
     try:
         existing = db.query(CCIPrice).filter(CCIPrice.date == data["date"]).first()
@@ -145,9 +148,15 @@ def save(data: dict) -> None:
 
 
 def save_coking(data_list: list[dict]) -> None:
+    valid = [d for d in data_list if d.get("latest") is not None]
+    skipped = [d for d in data_list if d.get("latest") is None]
+    for d in skipped:
+        print(f"[scraper] coking skipped {d['date']} {d['name']} — latest is null")
+    if not valid:
+        return
     db = SessionLocal()
     try:
-        for data in data_list:
+        for data in valid:
             existing = (
                 db.query(CokingCCIPrice)
                 .filter(CokingCCIPrice.date == data["date"], CokingCCIPrice.name == data["name"])
@@ -160,7 +169,7 @@ def save_coking(data_list: list[dict]) -> None:
             else:
                 db.add(CokingCCIPrice(**data, scraped_at=datetime.now(timezone.utc)))
         db.commit()
-        for data in data_list:
+        for data in valid:
             print(f"[scraper] coking saved {data['date']} {data['name']} latest={data['latest']}")
     finally:
         db.close()
