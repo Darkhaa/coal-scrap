@@ -9,17 +9,18 @@ from database import CCIPrice, CokingCCIPrice, SessionLocal, init_db
 
 ROW_SEL = ".Table_table-row__sUrnr"
 CELL_SEL = ".Table_table-cell__5fpLy"
-TAB_SEL = ".CategoryTab_tabItem__wuuvx"
 
 # Thermal coal
 THERMAL_URL = "https://www.sxcoal.com/en/hub/thermalcoal"
-THERMAL_TAB_INDEX = 2        # 0=Port 1=Import 2=Production Area
+THERMAL_SECTION_TITLE = "CCI"
+THERMAL_TAB_LABEL = "Production Area"
 THERMAL_TARGET = "Ordos 5000"
 
 # Coking coal
 COKING_URL = "https://www.sxcoal.com/en/hub/cokingcoal"
-COKING_TAB_INDEX = 1         # 0=Import 1=Production
-COKING_TARGETS = ["Shanxi Low S", "Shanxi High S"]
+COKING_SECTION_TITLE = "CCI"
+COKING_TAB_LABEL = "Production Area"
+COKING_TARGETS = ["Liulin Low S", "Liulin High S"]
 
 # Keep old name for backward compat
 URL = THERMAL_URL
@@ -45,6 +46,41 @@ def _make_browser_ctx(p):
     )
 
 
+def _dismiss_overlays(page) -> None:
+    """Remove cookie banner, loading overlay, and sticky nav that block clicks."""
+    page.evaluate("""() => {
+        document.querySelectorAll('.CookieAgreement_privacyCookie__0uuG7').forEach(e => e.remove());
+        document.querySelectorAll('.hub_globalLoading__I070m').forEach(e => e.remove());
+        var nav = document.getElementById('navigationBar');
+        if (nav) nav.style.display = 'none';
+    }""")
+
+
+def _click_section_tab(page, section_title: str, tab_label: str) -> None:
+    """Click a tab by finding the section with the given title, then clicking
+    the matching tab using dispatchEvent so React picks up the event."""
+    page.evaluate("""([sectionTitle, tabLabel]) => {
+        const sections = document.querySelectorAll('.hub_section-item__LCVjO');
+        for (const section of sections) {
+            const title = section.querySelector('.hub_section-part-title___VHzw');
+            if (title && title.textContent.includes(sectionTitle)) {
+                const tabBar = section.querySelector('.CategoryTab_categoryTab__cs4G6');
+                if (tabBar) {
+                    const tabs = tabBar.querySelectorAll('.CategoryTab_tabItem__wuuvx');
+                    for (const tab of tabs) {
+                        if (tab.textContent.trim() === tabLabel) {
+                            tab.dispatchEvent(new MouseEvent('click',
+                                {bubbles: true, cancelable: true}));
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+        throw new Error('Tab "' + tabLabel + '" not found in section "' + sectionTitle + '"');
+    }""", [section_title, tab_label])
+
+
 def _extract_row(page, target_text: str) -> dict:
     row = page.locator(f"{ROW_SEL}:has-text('{target_text}')").first
     cells = row.locator(f"> {CELL_SEL}").all_text_contents()
@@ -64,10 +100,13 @@ def scrape() -> dict:
     with sync_playwright() as p:
         ctx = _make_browser_ctx(p)
         page = ctx.new_page()
-        page.goto(THERMAL_URL, wait_until="networkidle", timeout=60_000)
+        page.goto(THERMAL_URL, wait_until="domcontentloaded", timeout=60_000)
+        page.wait_for_selector(ROW_SEL, timeout=30_000)
         page.wait_for_timeout(2_000)
-        page.locator(TAB_SEL).nth(THERMAL_TAB_INDEX).click()
-        page.wait_for_timeout(2_000)
+        _dismiss_overlays(page)
+        _click_section_tab(page, THERMAL_SECTION_TITLE, THERMAL_TAB_LABEL)
+        page.wait_for_selector(
+            f"{ROW_SEL}:has-text('{THERMAL_TARGET}')", timeout=10_000)
         result = _extract_row(page, THERMAL_TARGET)
         ctx.browser.close()
         return result
@@ -77,10 +116,13 @@ def scrape_coking() -> list[dict]:
     with sync_playwright() as p:
         ctx = _make_browser_ctx(p)
         page = ctx.new_page()
-        page.goto(COKING_URL, wait_until="networkidle", timeout=60_000)
+        page.goto(COKING_URL, wait_until="domcontentloaded", timeout=60_000)
+        page.wait_for_selector(ROW_SEL, timeout=30_000)
         page.wait_for_timeout(2_000)
-        page.locator(TAB_SEL).nth(COKING_TAB_INDEX).click()
-        page.wait_for_timeout(2_000)
+        _dismiss_overlays(page)
+        _click_section_tab(page, COKING_SECTION_TITLE, COKING_TAB_LABEL)
+        page.wait_for_selector(
+            f"{ROW_SEL}:has-text('{COKING_TARGETS[0]}')", timeout=10_000)
         results = [_extract_row(page, t) for t in COKING_TARGETS]
         ctx.browser.close()
         return results

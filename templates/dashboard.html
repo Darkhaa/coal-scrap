@@ -258,10 +258,10 @@
     <div class="panel-header">
       <span class="panel-title">Price History</span>
       <div class="range-btns">
-        <button onclick="loadChart(30)" data-d="30">30d</button>
-        <button onclick="loadChart(90)" data-d="90" class="active">90d</button>
-        <button onclick="loadChart(180)" data-d="180">180d</button>
-        <button onclick="loadChart(365)" data-d="365">1y</button>
+        <button onclick="loadAll(30)" data-d="30">30d</button>
+        <button onclick="loadAll(90)" data-d="90" class="active">90d</button>
+        <button onclick="loadAll(180)" data-d="180">180d</button>
+        <button onclick="loadAll(365)" data-d="365">1y</button>
       </div>
     </div>
     <canvas id="priceChart" height="90"></canvas>
@@ -348,6 +348,7 @@
 </main>
 
 <script>
+  const PRELOADED = {{ initial_data | safe }};
   let chartInstance = null;
   let currentCoal = 'thermal';
   let currentDays = 90;
@@ -378,15 +379,19 @@
     document.getElementById('table-thermal').style.display = coal === 'thermal' ? '' : 'none';
     document.getElementById('table-coking').style.display  = coal === 'coking'  ? '' : 'none';
 
-    loadLatest();
-    loadChart(currentDays);
+    // Use preloaded data if available for default 90-day range
+    const pre = PRELOADED[coal];
+    if (currentDays === 90 && pre && pre.prices.length) {
+      applyLatest(pre.latest);
+      applyPrices(pre.prices);
+    } else {
+      loadAll(currentDays);
+    }
   }
 
-  async function loadLatest() {
+  function applyLatest(d) {
+    if (!d) return;
     if (currentCoal === 'thermal') {
-      const res = await fetch('/api/latest');
-      if (!res.ok) return;
-      const d = await res.json();
       document.getElementById('last-updated').textContent = `As of ${d.date}`;
       document.getElementById('t-latest').textContent = d.latest ?? '—';
       document.getElementById('t-dod').innerHTML = fmt(d.dod);
@@ -394,9 +399,6 @@
       document.getElementById('t-mom').innerHTML = fmt(d.mom);
       document.getElementById('t-yoy').innerHTML = fmt(d.yoy);
     } else {
-      const res = await fetch('/api/coking/latest');
-      if (!res.ok) return;
-      const d = await res.json();
       document.getElementById('last-updated').textContent = `As of ${d.date}`;
       document.getElementById('c-low-latest').textContent  = d.low_s  ?? '—';
       document.getElementById('c-high-latest').textContent = d.high_s ?? '—';
@@ -411,15 +413,8 @@
     }
   }
 
-  async function loadChart(days = 90) {
-    currentDays = days;
-    document.querySelectorAll('.range-btns button').forEach(b => {
-      b.classList.toggle('active', b.dataset.d == days);
-    });
-
+  function applyPrices(data) {
     if (currentCoal === 'thermal') {
-      const res  = await fetch(`/api/prices?days=${days}`);
-      const data = await res.json();
       renderChart(
         data.map(r => r.date),
         [{
@@ -432,8 +427,6 @@
       );
       renderThermalTable(data);
     } else {
-      const res  = await fetch(`/api/coking/prices?days=${days}`);
-      const data = await res.json();
       renderChart(
         data.map(r => r.date),
         [
@@ -454,6 +447,22 @@
       );
       renderCokingTable(data);
     }
+  }
+
+  async function loadAll(days = 90) {
+    currentDays = days;
+    document.querySelectorAll('.range-btns button').forEach(b => {
+      b.classList.toggle('active', b.dataset.d == days);
+    });
+
+    const prefix = currentCoal === 'thermal' ? '' : '/coking';
+    const [latestRes, pricesRes] = await Promise.all([
+      fetch(`/api${prefix}/latest`),
+      fetch(`/api${prefix}/prices?days=${days}`),
+    ]);
+
+    if (latestRes.ok) applyLatest(await latestRes.json());
+    if (pricesRes.ok) applyPrices(await pricesRes.json());
   }
 
   function renderChart(labels, datasets, data) {
@@ -545,8 +554,7 @@
       if (res.ok) {
         const dateStr = Array.isArray(d.data) ? d.data[0]?.date : d.data?.date;
         msg.textContent = `Done — ${dateStr} ✓`;
-        await loadLatest();
-        await loadChart(currentDays);
+        await loadAll(currentDays);
       } else {
         msg.textContent = `Error: ${d.detail}`;
       }
@@ -557,8 +565,12 @@
     }
   }
 
-  loadLatest();
-  loadChart(90);
+  /* Initial render from server-embedded data — no API calls needed */
+  (function() {
+    const t = PRELOADED.thermal;
+    applyLatest(t.latest);
+    applyPrices(t.prices);
+  })();
 </script>
 </body>
 </html>

@@ -41,7 +41,56 @@ templates = Jinja2Templates(directory="templates")
 
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
-    return templates.TemplateResponse("dashboard.html", {"request": request})
+    import json
+
+    db = SessionLocal()
+    try:
+        cutoff = date.today() - timedelta(days=90)
+
+        # Thermal
+        t_rows = (
+            db.query(CCIPrice)
+            .filter(CCIPrice.date >= cutoff)
+            .order_by(CCIPrice.date)
+            .all()
+        )
+        t_prices = [
+            {"date": str(r.date), "latest": r.latest, "dod": r.dod,
+             "wow": r.wow, "mom": r.mom, "yoy": r.yoy}
+            for r in t_rows
+        ]
+        t_latest = t_prices[-1] if t_prices else None
+
+        # Coking
+        c_rows = (
+            db.query(CokingCCIPrice)
+            .filter(CokingCCIPrice.date >= cutoff)
+            .order_by(CokingCCIPrice.date, CokingCCIPrice.name)
+            .all()
+        )
+        c_by_date: dict = {}
+        for r in c_rows:
+            d = str(r.date)
+            if d not in c_by_date:
+                c_by_date[d] = {"date": d}
+            key = "low_s" if "Low S" in r.name else "high_s"
+            c_by_date[d][key] = r.latest
+            c_by_date[d][f"{key}_dod"] = r.dod
+            c_by_date[d][f"{key}_wow"] = r.wow
+            c_by_date[d][f"{key}_mom"] = r.mom
+            c_by_date[d][f"{key}_yoy"] = r.yoy
+        c_prices = list(c_by_date.values())
+        c_latest = c_prices[-1] if c_prices else None
+    finally:
+        db.close()
+
+    return templates.TemplateResponse("dashboard.html", {
+        "request": request,
+        "initial_data": json.dumps({
+            "thermal": {"latest": t_latest, "prices": t_prices},
+            "coking":  {"latest": c_latest, "prices": c_prices},
+        }),
+    })
 
 
 @app.get("/api/prices")
