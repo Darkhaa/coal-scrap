@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import date, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
 
@@ -39,18 +39,34 @@ app = FastAPI(title="CCI Coal Dashboard", lifespan=lifespan)
 templates = Jinja2Templates(directory="templates")
 
 
+def _filter_price_dates(query, model, days: int, start_date: date | None, end_date: date | None):
+    if start_date is not None and end_date is not None and start_date > end_date:
+        raise HTTPException(status_code=422, detail="start_date must be on or before end_date")
+    if start_date is None and end_date is None:
+        try:
+            start_date = date.today() - timedelta(days=days)
+        except OverflowError:
+            raise HTTPException(status_code=422, detail="days is too large")
+    if start_date is not None:
+        query = query.filter(model.date >= start_date)
+    if end_date is not None:
+        query = query.filter(model.date <= end_date)
+    return query
+
+
 @app.get("/", response_class=HTMLResponse)
 def dashboard(request: Request):
     import json
 
     db = SessionLocal()
     try:
-        cutoff = date.today() - timedelta(days=90)
+        today = date.today()
+        cutoff = today - timedelta(days=90)
 
         # Thermal
         t_rows = (
             db.query(CCIPrice)
-            .filter(CCIPrice.date >= cutoff)
+            .filter(CCIPrice.date >= cutoff, CCIPrice.date <= today)
             .order_by(CCIPrice.date)
             .all()
         )
@@ -64,7 +80,7 @@ def dashboard(request: Request):
         # Coking
         c_rows = (
             db.query(CokingCCIPrice)
-            .filter(CokingCCIPrice.date >= cutoff)
+            .filter(CokingCCIPrice.date >= cutoff, CokingCCIPrice.date <= today)
             .order_by(CokingCCIPrice.date, CokingCCIPrice.name)
             .all()
         )
@@ -87,6 +103,7 @@ def dashboard(request: Request):
     return templates.TemplateResponse("dashboard.html", {
         "request": request,
         "initial_data": json.dumps({
+            "range": {"start_date": str(cutoff), "end_date": str(today)},
             "thermal": {"latest": t_latest, "prices": t_prices},
             "coking":  {"latest": c_latest, "prices": c_prices},
         }),
@@ -94,13 +111,15 @@ def dashboard(request: Request):
 
 
 @app.get("/api/prices")
-def get_prices(days: int = 90):
+def get_prices(
+    days: int = Query(default=90, ge=0),
+    start_date: date | None = None,
+    end_date: date | None = None,
+):
     db = SessionLocal()
     try:
-        cutoff = date.today() - timedelta(days=days)
         rows = (
-            db.query(CCIPrice)
-            .filter(CCIPrice.date >= cutoff)
+            _filter_price_dates(db.query(CCIPrice), CCIPrice, days, start_date, end_date)
             .order_by(CCIPrice.date)
             .all()
         )
@@ -139,13 +158,15 @@ def get_latest():
 
 
 @app.get("/api/coking/prices")
-def get_coking_prices(days: int = 90):
+def get_coking_prices(
+    days: int = Query(default=90, ge=0),
+    start_date: date | None = None,
+    end_date: date | None = None,
+):
     db = SessionLocal()
     try:
-        cutoff = date.today() - timedelta(days=days)
         rows = (
-            db.query(CokingCCIPrice)
-            .filter(CokingCCIPrice.date >= cutoff)
+            _filter_price_dates(db.query(CokingCCIPrice), CokingCCIPrice, days, start_date, end_date)
             .order_by(CokingCCIPrice.date, CokingCCIPrice.name)
             .all()
         )
